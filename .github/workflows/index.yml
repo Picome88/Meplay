@@ -1,4 +1,4 @@
-name: Update gamecache.sqlite.gz with BGG data
+name: Update Meplay database from BGG
 
 on:
   schedule:
