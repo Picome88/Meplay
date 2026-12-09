@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Simple script to check if the GameCache website is working properly.
+Simple script to check if the Meplay website is working properly.
 """
 
 import sys
@@ -15,12 +15,12 @@ from gamecache.config import parse_config_file  # noqa: E402
 from gamecache.http_client import make_http_request  # noqa: E402
 
 def check_website():
-    """Check if the GameCache website is accessible and working"""
+    """Check if the Meplay website is accessible and working"""
 
     # Load config to get repository info
     config_path = Path("config.ini")
     if not config_path.exists():
-        print("❌ config.ini not found! Make sure you're in the GameCache directory.")
+        print("❌ config.ini not found! Make sure you're in the Meplay directory.")
         return False
 
     try:
@@ -36,7 +36,8 @@ def check_website():
     repo = config["github_repo"]
     username = repo.split("/")[0]
 
-    website_url = f"https://{username}.github.io/gamecache"
+    repo_name = repo.split("/")[1] if "/" in repo else ""
+    website_url = f"https://{username}.github.io/{repo_name}"
 
     print(f"🔍 Checking website: {website_url}")
 
@@ -44,9 +45,9 @@ def check_website():
         response = make_http_request(website_url, timeout=10)
         response_text = response.decode('utf-8', errors='ignore')
 
-        # Check if it's the GameCache website
-        if "gamecache" not in response_text.lower() and "boardgame" not in response_text.lower():
-            print("⚠️  Website is accessible but doesn't look like GameCache")
+        # Check if it's the Meplay website
+        if "meplay" not in response_text.lower() and "boardgame" not in response_text.lower():
+            print("⚠️  Website is accessible but doesn't look like Meplay")
             print("   This might be a different GitHub Pages site")
             return False
 
@@ -79,14 +80,14 @@ def check_website():
         return False
 
 def main():
-    print("🌐 Checking GameCache website status...\n")
+    print("🌐 Checking Meplay website status...\n")
 
     success = check_website()
 
     print("\n" + "=" * 50)
 
     if success:
-        print("🎉 Your GameCache website appears to be working!")
+        print("🎉 Your Meplay website appears to be working!")
     else:
         print("❌ Website check failed - see issues above")
         sys.exit(1)
