@@ -19,7 +19,7 @@
 //    It uses the same token (needs "Actions: Read and write" too).
 //  * Select mode (my-select.js) shares the selection system of this file.
 //
-// FRIEND FLOW (update 5, an honor system and not real security)
+// FRIEND FLOW (an honor system and not real security)
 //  * Edit mode asks "Who are you?" once (stored in localStorage "meplay_edit_as").
 //    "pico" is the owner. Every other person is a FRIEND.
 //  * A friend can only tag his OWN shelf and his OWN statuses (the tag window
@@ -27,14 +27,15 @@
 //  * A friend never saves to GitHub. His changes show on his device at once and
 //    are kept as a local draft (localStorage "meplay_draft_<person>").
 //    "Send (n)" turns the draft into a readable text message (copy / share).
-//    deliverChanges() is the one small function that delivers it (update 9 will
-//    replace it).
+//    deliverChanges() is the one small function that delivers it (a real
+//    sender can replace it later).
 //  * The owner opens "Import", pastes the message, checks the preview and applies
 //    it. Import is strict: a message can only change the sender's own shelf and
 //    own statuses. The applied changes are normal pending edits; the owner saves.
 //  * When the owner has published the changes, the friend's draft cleans itself
 //    at the next page load (entries equal to the published data are dropped).
 //
+// Needs from my-extract.js: copyText (called only on click)
 // Needs from my-tags.js: TAG_GROUPS, PEOPLE, myTagData, applyMyTags, labelForTag, renderMyTagsRows,
 //                        entryStatusOf, buildPersonDot, normalizePeople, normalizeEntry, makePersonKey,
 //                        nextPersonColor, PERSON_PALETTE, PEOPLE_MAX, personByKey,
@@ -94,7 +95,6 @@ function editToast(message, isError = false) {
 // real protection is the strict import (the owner decides what is kept).
 
 const EDIT_AS_KEY = 'meplay_edit_as';
-const OWNER_KEY = 'pico';
 let editAsMemory = '';   // used only when localStorage is not usable
 
 // The stored person key; '' when nothing is stored or the person no longer exists
@@ -377,7 +377,7 @@ function buildSyncMessages(from, name, sent, items, limit) {
 }
 
 // The ONE place that "delivers" the changes. Today it only returns the text
-// parts (copy / share by hand). Update 9 replaces this with a real sender.
+// parts (copy / share by hand). A real sender can replace this later.
 function deliverChanges(personKey, items) {
   return buildSyncMessages(personKey, personName(personKey), syncStamp(new Date()), items);
 }
@@ -554,28 +554,6 @@ function friendDraftCount() {
   return countOps(currentDraftItems());
 }
 
-function copyText(text) {
-  const fallback = () => {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-    ta.remove();
-    return ok;
-  };
-  const done = ok => editToast(ok ? 'Copied ✓' : 'Copy did not work - select the text and copy it by hand', !ok);
-  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    return navigator.clipboard.writeText(text).then(() => done(true), () => done(fallback()));
-  }
-  done(fallback());
-  return Promise.resolve();
-}
-
 function shareText(text) {
   if (!navigator.share) return Promise.resolve();
   return Promise.resolve(navigator.share({ text })).catch(() => { /* cancelled */ });
@@ -600,7 +578,10 @@ function openSendModal() {
       bar.appendChild(editEl('strong', '', parts.length > 1 ? `Part ${i + 1} of ${parts.length}` : 'Message'));
       const copy = editEl('button', 'edit-btn', 'Copy');
       copy.type = 'button';
-      copy.addEventListener('click', () => copyText(text));
+      copy.addEventListener('click', async () => {
+        const ok = await copyText(text);   // copyText lives in my-extract.js
+        editToast(ok ? 'Copied ✓' : 'Copy did not work - select the text and copy it by hand', !ok);
+      });
       bar.appendChild(copy);
       if (navigator.share) {
         const share = editEl('button', 'edit-btn', 'Share');
@@ -950,7 +931,7 @@ function getStatusPerson() {
     const v = localStorage.getItem(STATUS_PERSON_PREF);
     if (v && personByKey(v)) return v;
   } catch (e) { /* ignore */ }
-  return 'pico';
+  return OWNER_KEY;
 }
 function setStatusPerson(key) {
   try { localStorage.setItem(STATUS_PERSON_PREF, key); } catch (e) { /* ignore */ }

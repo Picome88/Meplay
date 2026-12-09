@@ -94,7 +94,7 @@ function loadINI(path, callback) {
 
       // Transform flat config into nested structure expected by the app
       const settings = {
-        title: config.title || "GameCache",
+        title: config.title || "Meplay",
         games_per_page: config.games_per_page,
         bgg: {
           username: config.bgg_username
@@ -334,8 +334,8 @@ function setupFilters() {
   setupPreviousPlayersFilter();
   setupNumPlaysFilter();
   setupClearAllButton();
-  setupFilterTools();   // update 6: Clear link + search box inside the dropdowns
-  setupQuickBar();      // update 6: the slim sticky bar
+  setupFilterTools();   // Clear link + search box inside the dropdowns
+  setupQuickBar();      // the slim sticky bar
 }
 
 function setupCategoriesFilter() {
@@ -1459,7 +1459,7 @@ function renderGameCard(game) {
 
   // Set description
   const teaserText = clone.querySelector('.teaser-text');
-  teaserText.setAttribute('data-full-text', escapeHtml(game.description || ''));
+  teaserText.setAttribute('data-full-text', game.description || '');   // raw text: it is escaped when shown
   teaserText.innerHTML = game.description ? getTeaserText(game.description, true) : 'No description available.';
 
   // Set mechanic chips
@@ -1590,7 +1590,7 @@ function getTeaserText(description, hasMore = false) {
   if (!description) return '';
 
   if (description.length <= MAX_DESCRIPTION_LENGTH) {
-    return description;
+    return escapeHtml(description);
   }
 
   let truncated = description.substring(0, MAX_DESCRIPTION_LENGTH);
@@ -1598,7 +1598,7 @@ function getTeaserText(description, hasMore = false) {
   if (lastSpace > 0) {
     truncated = truncated.substring(0, lastSpace);
   }
-  truncated += '...';
+  truncated = escapeHtml(truncated) + '...';
 
   if (hasMore) {
     const template = document.getElementById('more-button-template');
@@ -1665,7 +1665,8 @@ function renderRatingGauge(score) {
 function highlightText(text, query) {
   if (!query || query.length < 2) return text;
 
-  const regex = new RegExp(`(${query})`, 'gi');
+  const safeQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');   // typing ( or [ must not break the search
+  const regex = new RegExp(`(${safeQuery})`, 'gi');
   return text.replace(regex, '<strong class="highlight">$1</strong>');
 }
 
@@ -1692,7 +1693,7 @@ function updateStats() {
     statsText += ` of ${totalAllGames.toLocaleString()}`;
   }
   statsContainer.textContent = `${statsText} games`;
-  refreshInterface();   // update 6: dropdown tools and quick bar follow every new result
+  refreshInterface();   // dropdown tools and quick bar follow every new result
 }
 
 function createPaginationButton(page, text, isCurrent = false) {
@@ -1935,7 +1936,7 @@ function closeAllDetails() {
 }
 
 // =====================================================================
-// Interface polish (update 6): presentation and interaction only.
+// Interface polish: presentation and interaction only.
 // Nothing in here changes a filter, a count, the URL, sorting or paging.
 // The small "pure" helpers (no DOM) are kept apart so they can be tested alone.
 // =====================================================================
@@ -2241,7 +2242,9 @@ function setupCardSize() {
 }
 
 function init(settings) {
-  console.log('Initializing GameCache SQLite app...');
+  console.log('Initializing Meplay...');
+  // One source of truth for the repository: config.ini (github_repo)
+  if (settings.github && settings.github.repo) MYTAGS_REPO = settings.github.repo;
   const gamesPerPage = parseInt(settings.games_per_page, 10);
   if (gamesPerPage > 0) {
     GAMES_PER_PAGE = gamesPerPage;

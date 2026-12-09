@@ -20,7 +20,7 @@
 //  * Status is stored PER PERSON. game.my_tags.status is still the union of all
 //    people (Extract and the panel use it). The Status FILTER works per person:
 //    its values are "personKey:statusKey" (game.my_filter.status, see below).
-//  * ACTIVE PEOPLE (update 4): a strip of checkbox bubbles at the top decides
+//  * ACTIVE PEOPLE: a strip of checkbox bubbles at the top decides
 //    which people are VISIBLE in the Type and Status lists. Nobody ticked =
 //    everyone visible. It only changes what is shown, never the data.
 //  * Old files (status as a plain array, "mine" as a shelf) are read fine:
@@ -31,9 +31,14 @@
 // =====================================================================
 
 // Where my_tags.json lives (used by edit mode, see my-edit.js)
-const MYTAGS_REPO = 'Picome88/Meplay';
+// The repository comes from config.ini (github_repo): app-sqlite.js sets it when the
+// settings are loaded. The value below is only a fallback.
+let MYTAGS_REPO = 'Picome88/Meplay';
 const MYTAGS_FILE = 'my_tags.json';
 const MYTAGS_TOKEN_KEY = 'meplay_gh_token';
+
+// The key of the owner (the shelf owner). The ONE place where it is written.
+const OWNER_KEY = 'pico';
 
 // ---------------------------------------------------------------------
 // PEOPLE
@@ -43,7 +48,7 @@ const MYTAGS_TOKEN_KEY = 'meplay_gh_token';
 const PERSON_PALETTE = ['#C62828', '#8D6E00', '#00796B', '#3949AB', '#8E24AA', '#455A64', '#5D7A00', '#6D4C41'];
 
 const DEFAULT_PEOPLE = [
-  { key: 'pico', name: 'Pico', color: '#C62828' },
+  { key: OWNER_KEY, name: 'Pico', color: '#C62828' },
   { key: 'mohsen', name: 'Mohsen', color: '#8D6E00' },
   { key: 'amirali', name: 'Amirali', color: '#00796B' }
 ];
@@ -135,13 +140,13 @@ function normalizePeople(raw) {
     names.add(name.toLowerCase());
     out.push({ key: p.key, name, color: isValidPersonColor(p.color) ? p.color.toUpperCase() : '' });
   });
-  if (!out.some(p => p.key === 'pico')) {
+  if (!out.some(p => p.key === OWNER_KEY)) {
     let name = 'Pico';
     for (let n = 2; names.has(name.toLowerCase()); n++) name = `Pico ${n}`;
-    out.unshift({ key: 'pico', name, color: '' });
+    out.unshift({ key: OWNER_KEY, name, color: '' });
     dropped++;
-  } else if (out[0].key !== 'pico') {
-    out.unshift(out.splice(out.findIndex(p => p.key === 'pico'), 1)[0]);
+  } else if (out[0].key !== OWNER_KEY) {
+    out.unshift(out.splice(out.findIndex(p => p.key === OWNER_KEY), 1)[0]);
   }
   // colors that are missing or bad: take the next free palette color
   out.forEach(p => {
@@ -161,8 +166,8 @@ function normalizeEntry(entry) {
     if (k === 'type' && Array.isArray(v)) {
       const list = [];
       v.forEach(t => {
-        const key = t === 'mine' ? 'pico' : t;
-        if (!(key === 'pico' && list.includes('pico'))) list.push(key);
+        const key = t === 'mine' ? OWNER_KEY : t;
+        if (!(key === OWNER_KEY && list.includes(OWNER_KEY))) list.push(key);
       });
       out.type = list;
     } else if (k === 'status') {
@@ -399,7 +404,7 @@ function applyMyTags(game) {
 }
 
 // ---------------------------------------------------------------------
-// ACTIVE PEOPLE (update 4)
+// ACTIVE PEOPLE
 // The strip at the top decides which people are VISIBLE in the Type and
 // Status lists. Nobody ticked = everyone visible. Data is never removed.
 // The pure logic comes first (no DOM), so it can be tested on its own.

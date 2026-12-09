@@ -85,7 +85,7 @@ function tagDefinition(id) {
   if (Object.prototype.hasOwnProperty.call(TAG_DEFINITIONS, id)) return TAG_DEFINITIONS[id];
   const m = /^type\/(.+)$/.exec(id);
   const person = m && personByKey(m[1]);
-  if (person) return person.key === 'pico' ? 'Pico owns the physical copy.' : `The physical copy is with ${person.name}.`;
+  if (person) return person.key === OWNER_KEY ? 'Pico owns the physical copy.' : `The physical copy is with ${person.name}.`;
   return '';
 }
 
@@ -692,7 +692,7 @@ function sanitizeExtractPrefs(raw) {
   if (!raw || typeof raw !== 'object' || raw.v !== EXTRACT_PREFS_VERSION) return prefs;
   // "type/mine" was renamed "type/pico"
   const cleanFields = list => (Array.isArray(list)
-    ? exInOrder(list.map(k => (k === `${EX_TAG_PREFIX}type/mine` ? `${EX_TAG_PREFIX}type/pico` : k)))
+    ? exInOrder(list.map(k => (k === `${EX_TAG_PREFIX}type/mine` ? `${EX_TAG_PREFIX}type/${OWNER_KEY}` : k)))
     : null);
   const cleanDesc = d => (EXTRACT_DESC_LEVELS.some(l => l.value === d) ? d : null);
 
@@ -769,6 +769,7 @@ function afterExtractFieldsEdited() {
 
 // source: the full text (string). fallbackArea: a textarea used only to select
 // the text when the clipboard API is blocked.
+// This is the ONE copyText of the whole site (my-edit.js and my-list.js use it too).
 // Old way, still used by my-list.js: copyText(textarea) copies textarea.value.
 async function copyText(source, fallbackArea) {
   const isText = typeof source === 'string';
