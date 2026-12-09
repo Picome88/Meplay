@@ -12,6 +12,7 @@
 //    The output always keeps one fixed order:
 //      name, rank + rating, players + time + complexity, description,
 //      mechanics, categories, expansions, Type, Production, Status, link, image.
+//    Status is written per person: "Pico: Known, Played; Mohsen: Known".
 //  * Number: puts 1, 2, 3 ... in front of the games.  Title: first line of the
 //    text and the name of the downloaded file.
 //  * The preview can be Styled (bold, headings) or Plain text. The numbers
@@ -29,7 +30,8 @@
 //
 // Needs from my-edit.js: editState, editEl, editToast, openModal, closeModal,
 //   getHeaderActions
-// Needs from my-tags.js: TAG_GROUPS, colorForTag, TAG_TEXT_COLOR
+// Needs from my-tags.js: TAG_GROUPS, PEOPLE, personByKey, colorForTag, TAG_TEXT_COLOR, onMyTagsLoaded
+//   (the people are known only after loadMyTags() ran: see the end of the settings section)
 // Needs from app-sqlite.js: allGames, filteredGames, parsePlayerCount,
 //   getComplexityName
 // =====================================================================
@@ -60,13 +62,11 @@ const EXTRACT_SORTS = [
 ];
 
 // What each personal tag means (for the "Field legend").
-// Key = "group/option", the same keys as TAG_COLORS in my-tags.js.
+// id = "group/option", the same keys as TAG_COLORS in my-tags.js.
+// A person's shelf (Type > a person) is built from the people list.
 const TAG_DEFINITIONS = {
-  'type/physical': 'I have a physical copy (mine, a friend\'s or someone else\'s).',
+  'type/physical': 'A physical copy exists (with Pico, a friend or someone else).',
   'type/digital': 'There is a digital version.',
-  'type/mine': 'I own the physical copy.',
-  'type/mohsen': 'The physical copy is with my friend Mohsen.',
-  'type/amirali': 'The physical copy is with my friend Amirali.',
   'type/other': 'The physical copy is with someone else.',
   'type/bga_ready': 'Full version on Board Game Arena.',
   'type/bga_beta': 'Alpha/beta version on Board Game Arena.',
@@ -74,11 +74,20 @@ const TAG_DEFINITIONS = {
   'production/pnp': 'Print-and-play.',
   'production/produced_iran': 'Produced/translated by an Iranian publisher.',
   'production/produced_original': 'Official original edition.',
-  'status/interested': 'I want it, no experience yet.',
-  'status/learned': "I know the rules but haven't played.",
-  'status/played': 'I have played it at least once.',
-  'status/replay': 'I played it and want to play again.'
+  'status/interested': 'Wants to play it, no experience yet.',
+  'status/learned': "Knows the rules but hasn't played.",
+  'status/played': 'Has played it at least once.',
+  'status/replay': 'Played it and wants to play again.'
 };
+
+// The legend text of one tag ('' when there is none)
+function tagDefinition(id) {
+  if (Object.prototype.hasOwnProperty.call(TAG_DEFINITIONS, id)) return TAG_DEFINITIONS[id];
+  const m = /^type\/(.+)$/.exec(id);
+  const person = m && personByKey(m[1]);
+  if (person) return person.key === 'pico' ? 'Pico owns the physical copy.' : `The physical copy is with ${person.name}.`;
+  return '';
+}
 
 // ---------- small helpers (no page needed, except decodeHtmlEntities) ----------
 
@@ -298,6 +307,24 @@ function exTagGroupField(group, keys) {
     const set = game.my_tags && game.my_tags[group.id];
     return set && typeof set.has === 'function' ? picked.filter(c => set.has(c.optionKey)) : [];
   };
+  if (group.id === 'status') {
+    // Status is per person: "Pico: Known, Played; Mohsen: Known" (same text in CSV)
+    const perPerson = game => {
+      const byPerson = (game && game.my_status) || {};
+      const parts = [];
+      PEOPLE.forEach(p => {
+        const set = byPerson[p.key];
+        if (!set || typeof set.has !== 'function') return;
+        const names = picked.filter(c => set.has(c.optionKey)).map(c => c.outLabel);
+        if (names.length) parts.push(`${p.name}: ${names.join(', ')}`);
+      });
+      return parts.join('; ');
+    };
+    return {
+      key: `tags:${group.id}`, label: group.title, line: group.title, kind: 'list', row: 'tags',
+      text: perPerson, csv: perPerson, tagsOf
+    };
+  }
   return {
     key: `tags:${group.id}`, label: group.title, line: group.title, kind: 'list', row: 'tags',
     text: g => tagsOf(g).map(c => c.outLabel).join(', '),
@@ -450,8 +477,12 @@ function buildLegendLines(fields, items, opts) {
     const defs = [];
     exTagChips().forEach(c => {
       const id = c.key.slice(EX_TAG_PREFIX.length);
-      if (used.has(c.key) && TAG_DEFINITIONS[id]) defs.push({ text: `${c.outLabel}: ${TAG_DEFINITIONS[id]}`, sub: true });
+      const def = tagDefinition(id);
+      if (used.has(c.key) && def) defs.push({ text: `${c.outLabel}: ${def}`, sub: true });
     });
+    if (defs.length && tagFields.some(f => f.key === 'tags:status')) {
+      defs.push({ text: 'Status is listed per person, like "Pico: Known, Played; Mohsen: Known".', sub: true });
+    }
     if (defs.length) lines.push({ text: `${tagFields.map(f => f.label).join(' / ')}: my personal tags on each game:` }, ...defs);
   }
   return lines;
@@ -659,7 +690,10 @@ function defaultExtractPrefs() {
 function sanitizeExtractPrefs(raw) {
   const prefs = defaultExtractPrefs();
   if (!raw || typeof raw !== 'object' || raw.v !== EXTRACT_PREFS_VERSION) return prefs;
-  const cleanFields = list => (Array.isArray(list) ? exInOrder(list) : null);
+  // "type/mine" was renamed "type/pico"
+  const cleanFields = list => (Array.isArray(list)
+    ? exInOrder(list.map(k => (k === `${EX_TAG_PREFIX}type/mine` ? `${EX_TAG_PREFIX}type/pico` : k)))
+    : null);
   const cleanDesc = d => (EXTRACT_DESC_LEVELS.some(l => l.value === d) ? d : null);
 
   const fields = cleanFields(raw.fields);
@@ -690,7 +724,18 @@ function saveExtractPrefs() {
   } catch (e) { /* storage blocked: it works without saving */ }
 }
 
-const extractPrefs = loadExtractPrefs();
+// "let": the people are known only after loadMyTags() ran (after this script was
+// loaded). Until then a saved chip of a friend (e.g. tag:type/sam) would be thrown
+// away, so the settings are read again when the people are known.
+let extractPrefs = loadExtractPrefs();
+onMyTagsLoaded(() => {
+  extractPrefs = loadExtractPrefs();
+  // a window that is already open was built from the old settings: build it again
+  if (typeof document !== 'undefined' && document.getElementById('extract-modal')) {
+    closeModal();
+    openExtractModal({ scope: 'auto' });
+  }
+});
 
 // Click on a preset button. "custom" brings back your last own choice.
 function applyExtractPreset(key) {

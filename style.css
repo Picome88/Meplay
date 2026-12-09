@@ -2013,3 +2013,115 @@ details[open] + .filter-chips {
 #facet-previous-players {
     display: none;
 }
+
+/* =====================================================================
+   People (my-tags.js / my-edit.js): person dot, status rows, Friends window
+   ===================================================================== */
+
+/* small round badge: first letter of a name, white on the person's color */
+.person-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #555;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    user-select: none;
+}
+
+/* "Status  (P) Pico  [Known] [Played]" in the game panel */
+.my-tags-person {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 2px;
+    color: #444;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.my-tags-person-name {
+    overflow-wrap: anywhere;
+}
+
+/* "Status for:" in the tag window */
+.edit-status-for {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.edit-status-select {
+    padding: 4px 8px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: #fff;
+    color: #222;
+    font: inherit;
+}
+
+/* Friends window */
+.edit-modal.friends-modal {
+    width: min(520px, 100%);
+}
+
+.friends-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.friends-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.friends-name {
+    flex: 1 1 140px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.friend-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.friend-swatch {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #bbb;
+    cursor: pointer;
+}
+
+.friend-swatch.selected {
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px #222;
+}
+
+.friend-swatch:focus-visible {
+    outline: 3px solid #1a73e8;
+    outline-offset: 2px;
+}
+
+.friends-error {
+    margin: 10px 0 0;
+    color: #b71c1c;
+    font-weight: 600;
+}
