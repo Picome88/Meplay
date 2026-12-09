@@ -17,8 +17,12 @@
 //                             "status": { "pico": ["played"], "mohsen": ["learned"] } } }
 //   }
 //  * A person's key is also the shelf option under Type > Physical.
-//  * Status is stored PER PERSON. The Status filter matches a game when ANY
-//    person has that status (game.my_tags.status is the union).
+//  * Status is stored PER PERSON. game.my_tags.status is still the union of all
+//    people (Extract and the panel use it). The Status FILTER works per person:
+//    its values are "personKey:statusKey" (game.my_filter.status, see below).
+//  * ACTIVE PEOPLE (update 4): a strip of checkbox bubbles at the top decides
+//    which people are VISIBLE in the Type and Status lists. Nobody ticked =
+//    everyone visible. It only changes what is shown, never the data.
 //  * Old files (status as a plain array, "mine" as a shelf) are read fine:
 //    they are converted in memory and only rewritten when saved.
 //
@@ -391,6 +395,271 @@ function applyMyTags(game) {
     if (list.length) perPerson[p.key] = new Set(list);
   });
   game.my_status = perPerson;
+  applyMyFilterValues(game);
+}
+
+// ---------------------------------------------------------------------
+// ACTIVE PEOPLE (update 4)
+// The strip at the top decides which people are VISIBLE in the Type and
+// Status lists. Nobody ticked = everyone visible. Data is never removed.
+// The pure logic comes first (no DOM), so it can be tested on its own.
+// ---------------------------------------------------------------------
+const ACTIVE_PEOPLE_KEY = 'meplay_active_people';
+let activePeople = [];   // person keys, in PEOPLE order, no duplicates
+
+// Only keys that exist in PEOPLE, in PEOPLE order, each once
+function sanitizePeopleKeys(keys, people) {
+  const wanted = new Set(Array.isArray(keys) ? keys : []);
+  return people.map(p => p.key).filter(k => wanted.has(k));
+}
+
+// A shared link (?people=...) wins; otherwise what the browser stored.
+// Broken stored data means nobody is ticked.
+function resolveActivePeople(search, storedRaw, people) {
+  const params = new URLSearchParams(search || '');
+  if (params.has('people')) {
+    return sanitizePeopleKeys((params.get('people') || '').split(',').filter(Boolean), people);
+  }
+  let list = [];
+  try {
+    const parsed = JSON.parse(storedRaw);
+    if (Array.isArray(parsed)) list = parsed;
+  } catch (e) { /* broken data = nobody */ }
+  return sanitizePeopleKeys(list, people);
+}
+
+// The one rule used everywhere: nobody ticked = everyone is visible
+function visiblePeopleKeys(active, people) {
+  return active.length ? active.slice() : people.map(p => p.key);
+}
+
+// Status values for the filter: "personKey:statusKey" (all people, visible or not)
+function flatStatusValues(statusByPerson, peopleKeys) {
+  const out = [];
+  peopleKeys.forEach(k => {
+    const set = statusByPerson && statusByPerson[k];
+    if (set) set.forEach(s => out.push(`${k}:${s}`));
+  });
+  return out;
+}
+
+// Type values for the filter: like game.my_tags.type, but "physical" is only
+// there when the game sits on the shelf of a VISIBLE person (or in Others)
+function typeFilterValues(typeKeys, visibleKeys) {
+  const out = [];
+  let physical = false;
+  typeKeys.forEach(k => {
+    if (k === 'physical') return;   // recomputed below
+    out.push(k);
+    if (k === 'other' || visibleKeys.includes(k)) physical = true;
+  });
+  if (physical) out.push('physical');
+  return out;
+}
+
+// Does one of the visible people have this status? (used for the main-row counts)
+function gameHasStatusAmong(values, visibleKeys, statusKey) {
+  return visibleKeys.some(k => values.includes(`${k}:${statusKey}`));
+}
+
+// State of a main row from the states (0-3) of the visible people's rows:
+// the shared state, or "mixed" when they differ (no rows = Off)
+function mainRowState(states) {
+  if (!states.length) return 0;
+  return states.every(s => s === states[0]) ? states[0] : 'mixed';
+}
+
+// What a click on a main row does: mixed -> OR, otherwise the next state in the cycle
+function mainRowNext(state) {
+  return state === 'mixed' ? 1 : (state + 1) % 4;
+}
+
+// game.my_filter is used ONLY by the filters. game.my_tags / game.my_status
+// stay as they are (Extract, panel, tag modal and List read them).
+function applyMyFilterValues(game) {
+  const visible = visiblePeopleKeys(activePeople, PEOPLE);
+  const types = game.my_tags && game.my_tags.type ? Array.from(game.my_tags.type) : [];
+  game.my_filter = {
+    type: typeFilterValues(types, visible),
+    status: flatStatusValues(game.my_status || {}, PEOPLE.map(p => p.key))
+  };
+}
+
+function rebuildMyFilterValues(games = allGames) {
+  games.forEach(applyMyFilterValues);
+}
+
+function readActivePeople() {
+  let raw = null;
+  try { raw = localStorage.getItem(ACTIVE_PEOPLE_KEY); } catch (e) { /* ignore */ }
+  activePeople = resolveActivePeople(window.location.search, raw, PEOPLE);
+}
+
+// Only called when the user toggles a bubble (a shared link must not overwrite it)
+function storeActivePeople() {
+  try { localStorage.setItem(ACTIVE_PEOPLE_KEY, JSON.stringify(activePeople)); } catch (e) { /* ignore */ }
+}
+
+function isPersonVisible(key) {
+  return activePeople.length === 0 || activePeople.includes(key);
+}
+
+// ---------- the strip of people bubbles ----------
+
+function setupPeopleStrip() {
+  const strip = document.getElementById('people-strip');
+  if (!strip) return;
+  strip.textContent = '';
+
+  PEOPLE.forEach(p => {
+    const bubble = document.createElement('label');
+    bubble.className = 'people-bubble';
+    bubble.style.setProperty('--person-color', p.color);
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'people-bubble-input';
+    input.value = p.key;
+    input.checked = activePeople.includes(p.key);
+    const tick = document.createElement('span');
+    tick.className = 'people-bubble-tick';
+    tick.setAttribute('aria-hidden', 'true');
+    tick.textContent = '\u2713';
+    const name = document.createElement('span');
+    name.className = 'people-bubble-name';
+    name.textContent = p.name;   // free text: never innerHTML
+    bubble.append(input, tick, name);
+    input.addEventListener('change', () => togglePerson(p.key, input.checked));
+    strip.appendChild(bubble);
+  });
+
+  const caption = document.createElement('span');
+  caption.className = 'people-caption';
+  strip.appendChild(caption);
+
+  // Edit mode only (the CSS hides it otherwise): opens the Friends window of my-edit.js
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'people-add';
+  add.setAttribute('aria-label', 'Add friend');
+  add.title = 'Add friend';
+  add.textContent = '+';
+  add.addEventListener('click', () => {
+    if (typeof openFriendsModal === 'function') openFriendsModal();
+  });
+  strip.appendChild(add);
+}
+
+// A bubble was ticked / unticked. The order matters (see the brief, 3.2).
+function togglePerson(key, on) {
+  const next = new Set(activePeople);
+  if (on) next.add(key); else next.delete(key);
+  activePeople = sanitizePeopleKeys(Array.from(next), PEOPLE);
+  storeActivePeople();
+  clearHiddenSelections();     // selections of people who are no longer visible go back to Off
+  rebuildMyFilterValues();     // the filter values of all games
+  applyPeopleVisibility();     // which rows show
+  onFilterChange();            // counts, chips, results and the URL
+}
+
+// Shows / hides the rows of people who are not visible, and updates the strip.
+// The hiding class uses !important because updateCountsInDOM sets display itself.
+function applyPeopleVisibility() {
+  document.querySelectorAll('#facet-my-type [data-person], #facet-my-status [data-person]').forEach(el => {
+    const row = el.closest('label.filter-item') || el;
+    row.classList.toggle('people-hidden', !isPersonVisible(el.dataset.person));
+  });
+
+  document.querySelectorAll('#people-strip .people-bubble-input').forEach(input => {
+    input.checked = activePeople.includes(input.value);
+  });
+  const caption = document.querySelector('#people-strip .people-caption');
+  if (caption) {
+    caption.textContent = activePeople.length ? `${activePeople.length} of ${PEOPLE.length}` : 'Everyone';
+  }
+  refreshStatusMainRows();
+}
+
+// Sets every selected state of a hidden person back to Off. True when something changed.
+function clearHiddenSelections() {
+  let changed = false;
+  document.querySelectorAll('#facet-my-type input[data-person], #facet-my-status input[data-person]').forEach(input => {
+    if (!isPersonVisible(input.dataset.person) && (Number(input.dataset.state) || 0) !== 0) {
+      setTriState(input, 0);
+      changed = true;
+    }
+  });
+  return changed;
+}
+
+// Back / forward: take the people from the address again
+function syncActivePeopleFromURL() {
+  readActivePeople();
+  rebuildMyFilterValues();
+  applyPeopleVisibility();
+}
+
+// ---------- Status main rows (Wanted / Known / Played / Revisit on top) ----------
+// They are controllers: they set the rows of all VISIBLE people at once and
+// never become values themselves (no chip, no URL).
+
+function visibleStatusRows(statusKey) {
+  return Array.from(document.querySelectorAll('#facet-my-status input[name="my_status"]'))
+    .filter(i => i.dataset.statusKey === statusKey && isPersonVisible(i.dataset.person));
+}
+
+function setMainRowState(input, state) {
+  input.dataset.allState = String(state);
+  input.checked = state !== 0;
+  input.indeterminate = state === 'mixed';
+  const name = input.closest('label')?.querySelector('.filter-label')?.textContent || input.value;
+  const text = state === 'mixed' ? 'Mixed' : TRI_STATES[state].label;
+  input.setAttribute('aria-label', `${name}: ${text}`);
+  const row = input.closest('label');
+  if (row) row.title = text;
+}
+
+// Recomputes the look of the four main rows from the real rows
+function refreshStatusMainRows() {
+  document.querySelectorAll('#facet-my-status input[data-all-state]').forEach(input => {
+    const states = visibleStatusRows(input.dataset.statusKey).map(r => Number(r.dataset.state) || 0);
+    setMainRowState(input, mainRowState(states));
+  });
+}
+
+// Count on a main row: games where at least one visible person has the status
+function setStatusMainCounts(counts) {
+  document.querySelectorAll('#facet-my-status input[data-all-state]').forEach(input => {
+    const span = input.closest('label')?.querySelector('.facet-count');
+    if (span) span.textContent = counts[input.dataset.statusKey] || 0;
+  });
+}
+
+function clickStatusMainRow(input) {
+  const rows = visibleStatusRows(input.dataset.statusKey);
+  const next = mainRowNext(mainRowState(rows.map(r => Number(r.dataset.state) || 0)));
+  rows.forEach(r => setTriState(r, next));   // rows of hidden people are never touched
+  onFilterChange();                          // also refreshes the main rows
+}
+
+function setupStatusMainRowEvents(container) {
+  const mainInputOf = target => {
+    const row = target.closest && target.closest('label.filter-item');
+    return (row && row.querySelector('input[data-all-state]')) || null;
+  };
+  container.addEventListener('click', event => {
+    const input = mainInputOf(event.target);
+    if (!input) return;
+    event.preventDefault();   // stop the native on/off toggle
+    clickStatusMainRow(input);
+    setTimeout(() => { input.checked = input.dataset.allState !== '0'; }, 0);
+  });
+  container.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;   // Space already produces a click
+    const input = event.target.matches && event.target.matches('input[data-all-state]') ? event.target : null;
+    if (!input) return;
+    event.preventDefault();
+    clickStatusMainRow(input);
+  });
 }
 
 // ---------- building the sidebar dropdowns ----------
@@ -398,14 +667,24 @@ function applyMyTags(game) {
 function setupMyTagFilters() {
   TAG_GROUPS.forEach(group => {
     const items = [];
-    group.sections.forEach(section => {
-      if (section.key) {
-        items.push({ label: section.label, value: section.key, count: 0, indent: false });
-      }
-      section.options.forEach(opt => {
-        items.push({ label: opt.label, value: opt.key, count: 0, indent: !!section.key });
+    if (group.id === 'status') {
+      // 4 main rows, then per person: a caption and that person's 4 rows
+      const options = group.sections[0].options;
+      options.forEach(opt => items.push({ label: opt.label, value: opt.key, count: 0, indent: false }));
+      PEOPLE.forEach(p => {
+        items.push({ label: p.name, value: `caption:${p.key}`, count: 0, indent: false });
+        options.forEach(opt => items.push({ label: opt.label, value: `${p.key}:${opt.key}`, count: 0, indent: false }));
       });
-    });
+    } else {
+      group.sections.forEach(section => {
+        if (section.key) {
+          items.push({ label: section.label, value: section.key, count: 0, indent: false });
+        }
+        section.options.forEach(opt => {
+          items.push({ label: opt.label, value: opt.key, count: 0, indent: !!section.key });
+        });
+      });
+    }
 
     createRefinementFilter(`facet-my-${group.id}`, group.title, items, `my_${group.id}`);
 
@@ -417,7 +696,60 @@ function setupMyTagFilters() {
         if (label) label.style.paddingLeft = '20px';
       }
     });
+
+    if (group.id === 'type') {
+      // the shelf of a person hides when that person is not active
+      document.querySelectorAll('#facet-my-type input').forEach(input => {
+        if (PEOPLE.some(p => p.key === input.value)) input.dataset.person = input.value;
+      });
+    }
+    if (group.id === 'status') decorateStatusFilter();
   });
+}
+
+// The Status dropdown was built from plain items: turn them into main rows,
+// person captions and person rows. Names go in with textContent only.
+function decorateStatusFilter() {
+  const container = document.getElementById('facet-my-status');
+  const content = container && container.querySelector('.filter-dropdown-content');
+  if (!content) return;
+
+  content.querySelectorAll('label.filter-item').forEach(row => {
+    const input = row.querySelector('input');
+    if (!input) return;
+    const value = input.value;
+    const at = value.indexOf(':');
+
+    if (value.startsWith('caption:')) {
+      const person = personByKey(value.slice('caption:'.length));
+      if (!person) { row.remove(); return; }
+      const caption = document.createElement('div');
+      caption.className = 'status-caption';
+      caption.setAttribute('data-person', person.key);
+      const name = document.createElement('span');
+      name.className = 'status-caption-name';
+      name.textContent = person.name;
+      caption.append(buildPersonDot(person), name);
+      row.replaceWith(caption);
+    } else if (at > 0) {
+      // one status of one person: a normal 4-state row
+      const personKey = value.slice(0, at);
+      const statusKey = value.slice(at + 1);
+      input.dataset.person = personKey;
+      input.dataset.statusKey = statusKey;
+      input.setAttribute('data-chip-label', `${personName(personKey)} \u00B7 ${labelForTag('status', statusKey)}`);
+      row.classList.add('status-person-row');
+    } else {
+      // main row: not a value (own input name, no data-state)
+      input.name = 'my_status_all';
+      input.removeAttribute('data-state');
+      input.dataset.statusKey = value;
+      row.classList.add('status-main-row');
+      setMainRowState(input, 0);
+    }
+  });
+
+  setupStatusMainRowEvents(container);
 }
 
 // ---------- tag text for a game (shown in the game panel, see renderMyTagsSection) ----------
@@ -595,6 +927,7 @@ function updateFilterChips() {
     chips.textContent = '';
 
     const labelOf = input => {
+      if (input.dataset.chipLabel) return input.dataset.chipLabel;   // e.g. "Pico \u00B7 Known"
       const el = input.closest('label')?.querySelector('.filter-label');
       return (el ? el.textContent : input.value).replace(/\s*\(any\)\s*$/i, '').trim();
     };

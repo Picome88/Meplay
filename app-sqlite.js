@@ -142,6 +142,7 @@ async function initializeDatabase(settings) {
     console.log('Database loaded successfully');
 
     await loadMyTags();
+    readActivePeople();   // my-tags.js: who is ticked in the strip (URL, then browser storage)
     loadAllGames();
     initializeUI();
 
@@ -236,17 +237,26 @@ function initializeUI() {
   enableExtractButton();   // my-extract.js: allGames is ready
   setupSearchBox();
   setupFilters();
+  setupPeopleStrip();         // my-tags.js: the bubbles (after the filters exist)
+  applyPeopleVisibility();
   setupSorting();
 
-  const initialState = getFiltersFromURL();
+  let initialState = getFiltersFromURL();
   updateUIFromState(initialState);
+  // a link may carry selections of people who are not visible: drop them
+  if (clearHiddenSelections()) {
+    initialState = getFiltersFromUI();
+    updateURLWithFilters(initialState);
+  }
   applyFiltersAndSort(initialState);
   updateResults();
   updateStats();
 
   window.addEventListener('popstate', (event) => {
-    const state = (event.state && event.state.tri) ? event.state : getFiltersFromURL();
+    let state = (event.state && event.state.tri) ? event.state : getFiltersFromURL();
+    syncActivePeopleFromURL();
     updateUIFromState(state);
+    if (clearHiddenSelections()) state = getFiltersFromUI();
     applyFiltersAndSort(state);
     updateResults();
     updateStats();
@@ -794,6 +804,9 @@ function triGameValues(key, game) {
     case 'playing_time': return game.playing_time ? [game.playing_time] : [];
     case 'players': return playerValuesOfGame(game);
     case 'previous_players': return game.previous_players || [];
+    // type and status use their own filter values (see applyMyFilterValues in my-tags.js)
+    case 'type': return (game.my_filter && game.my_filter.type) || [];
+    case 'status': return (game.my_filter && game.my_filter.status) || [];
     default: return (game.my_tags && game.my_tags[key]) || [];   // my tag groups
   }
 }
@@ -873,6 +886,7 @@ function restoreTriUI(tri) {
     });
   });
   refreshPlayerGroups();
+  refreshStatusMainRows();   // my-tags.js
 }
 
 // Click / keyboard on the options of a dropdown (set up once per dropdown)
@@ -1130,6 +1144,7 @@ function updateURLWithFilters(filters) {
   if (filters.selectedMinAge) params.set('min_age', `${filters.selectedMinAge.min}-${filters.selectedMinAge.max}`);
   if (filters.selectedNumPlays) params.set('numplays', `${filters.selectedNumPlays.min}-${filters.selectedNumPlays.max}`);
   setTriURLParams(params, filters.tri);
+  if (activePeople.length) params.set('people', activePeople.join(','));   // people = a viewing mode, kept in the link
   if (filters.sortBy && filters.sortBy !== 'name') params.set('sort', filters.sortBy);
   if (filters.page && filters.page > 1) params.set('page', filters.page);
 
@@ -1156,6 +1171,7 @@ function updateUIFromState(state) {
 }
 
 function onFilterChange(resetPage = true) {
+  refreshStatusMainRows();   // my-tags.js: the four main rows of Status follow the real rows
   const state = getFiltersFromUI();
   if (resetPage) {
     state.page = 1;
@@ -1223,6 +1239,7 @@ function updateCountsInDOM(facetId, counts, showZero = false) {
   filterItems.forEach(item => {
     const input = item.querySelector('input');
     if (!input) return;
+    if (input.hasAttribute('data-all-state')) return;   // Status main rows: counted in updateAllFilterCounts
 
     const value = input.value;
     const countSpan = item.querySelector('.facet-count');
@@ -1249,11 +1266,19 @@ function updateAllFilterCounts(filters) {
       tri: { ...(filters.tri || emptyTri()), [f.key]: emptyTriSel() }
     };
     const counts = {};
+    const mainCounts = {};   // Status main rows: games where a visible person has the status
+    const visible = visiblePeopleKeys(activePeople, PEOPLE);
+    const mainKeys = f.key === 'status' ? TAG_GROUPS.find(g => g.id === 'status').sections[0].options.map(o => o.key) : [];
     filterGames(allGames, without).forEach(game => {
-      triGameValues(f.key, game).forEach(value => {
+      const values = triGameValues(f.key, game);
+      values.forEach(value => {
         counts[value] = (counts[value] || 0) + 1;
       });
+      mainKeys.forEach(k => {
+        if (gameHasStatusAmong(values, visible, k)) mainCounts[k] = (mainCounts[k] || 0) + 1;
+      });
     });
+    if (f.key === 'status') setStatusMainCounts(mainCounts);
     // my tag options and player counts are always listed, even with a count of 0
     updateCountsInDOM(f.facet, counts, f.key === 'players' || TAG_GROUPS.some(g => g.id === f.key));
   });
@@ -1337,7 +1362,9 @@ function getSelectedRange(name) {
 
 function clearAllFilters() {
   clearListFilter();   // my-list.js: the text and the review stay in memory
-  history.pushState({}, '', window.location.pathname);
+  // people are a viewing mode, not a filter: the link keeps them
+  const peopleQuery = activePeople.length ? `?people=${encodeURIComponent(activePeople.join(','))}` : '';
+  history.pushState({}, '', window.location.pathname + peopleQuery);
   const state = getFiltersFromURL();
   updateUIFromState(state);
   applyFiltersAndSort(state);
