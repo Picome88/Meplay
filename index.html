@@ -40,6 +40,23 @@
       <div id="facet-my-production"></div>
       <div class="clear-all" id="clear-all"></div>
     </aside>
+    <div class="quick-bar" id="quick-bar" role="toolbar" aria-label="Quick controls">
+      <button type="button" class="qb-btn qb-filters" id="quick-filters" aria-label="Filters">
+        <span class="material-symbols-rounded icon-medium" aria-hidden="true">filter_list</span>
+        <span class="qb-label">Filters</span>
+        <span class="qb-badge" id="quick-badge" hidden>0</span>
+        <span class="qb-dots" id="quick-dots"></span>
+      </button>
+      <button type="button" class="qb-btn qb-clear" id="quick-clear" aria-label="Clear all filters" hidden>
+        <span class="material-symbols-rounded icon-medium" aria-hidden="true">close</span>
+        <span class="qb-clear-text">Clear</span>
+      </button>
+      <span class="qb-count" id="quick-count"></span>
+      <label class="qb-size">
+        <span class="material-symbols-rounded icon-medium" aria-hidden="true">grid_view</span>
+        <input type="range" id="card-size" min="80" max="300" step="10" value="150" aria-label="Card size">
+      </label>
+    </div>
     <main class="results">
       <div class="hits" id="hits">
         <div class="loading">Loading database...</div>

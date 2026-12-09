@@ -221,7 +221,7 @@ body {
 
 .game-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 150px), 1fr));
     gap: 0;
     margin: 0 auto;
     padding: 0;
@@ -243,7 +243,7 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 130px;
+    height: calc(var(--card-min, 150px) * 0.8667);   /* 130px at the default size, follows the card size slider */
     margin: 0;
     padding: 10px 15px;
     position: relative;
@@ -2563,5 +2563,258 @@ body.edit-as-friend.edit-mode .people-add {
 
     .edit-import-list {
         max-height: 40vh;
+    }
+}
+
+
+/* =====================================================================
+   Interface polish (update 6): dropdown tools, quick bar, card size, phone panel
+   ===================================================================== */
+
+/* ---------- inside the dropdowns: Clear link + search box ---------- */
+
+/* order -2: stays above the "selected first" rows (order -1) */
+.filter-tools {
+    order: -2;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0.8em;
+    background: #fff;
+    border-bottom: 1px solid #eee;
+}
+
+.filter-tools[hidden],
+.filter-clear-link[hidden],
+.filter-nomatch[hidden] {
+    display: none;
+}
+
+/* 16px minimum stops iOS Safari from zooming in on focus */
+.filter-search {
+    flex: 1 1 auto;
+    min-width: 8em;
+    box-sizing: border-box;
+    padding: 4px 8px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    background: #fff;
+    color: #333;
+    font: inherit;
+    font-size: 16px;
+}
+
+.filter-clear-link {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 4px 6px;
+    border: none;
+    background: none;
+    color: var(--state-not);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.filter-nomatch {
+    order: -1;
+    padding: 0.6em 0.8em;
+    color: #888;
+    font-style: italic;
+}
+
+/* hidden by the search box (display:none !important: updateCountsInDOM writes an inline display) */
+.filter-item-nomatch {
+    display: none !important;
+}
+
+/* Selected first (Categories and Mechanics only). Enhancement: without :has
+   support the rule is ignored and the list simply keeps its normal order. */
+#facet-categories .filter-item:has(input[data-state]:not([data-state="0"])),
+#facet-mechanics .filter-item:has(input[data-state]:not([data-state="0"])) {
+    order: -1;
+}
+
+/* denser rows (the checkbox look and the count badge stay as they were) */
+.filter-dropdown-content .filter-item {
+    padding-block: 0.22em;
+}
+
+/* fingers need room: rows stay at least 40px high on touch screens */
+@media (pointer: coarse) {
+    .filter-dropdown-content .filter-item {
+        min-height: 40px;
+        box-sizing: border-box;
+        padding-block: 0.3em;
+    }
+
+    .filter-clear-link {
+        min-height: 36px;
+    }
+}
+
+/* ---------- the quick bar ---------- */
+
+/* z-index 5: above the tiles, below .facets (10) and its open dropdowns (1050 inside it) */
+.quick-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: 44px;
+    margin: 0 -1em 0.6em;
+    padding: 4px 1em;
+    background: #F1F5F8;
+    border-bottom: 1px solid #ddd;
+}
+
+.qb-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    box-sizing: border-box;
+    padding: 0 10px;
+    border: 1px solid #ccc;
+    border-radius: 999px;
+    background: #fff;
+    color: #333;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.qb-btn[hidden],
+.qb-badge[hidden] {
+    display: none;
+}
+
+.qb-btn:focus-visible,
+.filter-clear-link:focus-visible {
+    outline: 2px solid var(--state-or);
+    outline-offset: 2px;
+}
+
+.qb-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    box-sizing: border-box;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: #b71c1c;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.qb-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: 60px;
+    overflow: hidden;
+}
+
+.qb-dots:empty {
+    display: none;
+}
+
+.qb-dot {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+.qb-count {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qb-size {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.qb-size input[type="range"] {
+    width: 110px;
+    min-height: 32px;
+    margin: 0;
+    accent-color: #b71c1c;
+}
+
+/* ---------- small cards: the Edit overlay shrinks with the tile ---------- */
+.cards-small .game-summary {
+    padding: 4px 6px;
+}
+
+.cards-small .edit-check {
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-width: 1.5px;
+    font-size: 10px;
+    line-height: 12px;
+}
+
+.cards-small .edit-tag-btn {
+    top: 2px;
+    right: 2px;
+    padding: 0 5px;
+    font-size: 9px;
+}
+
+/* ---------- phone (640px and below): folded filter panel, compact header ---------- */
+@media screen and (max-width: 640px) {
+    /* the Filters button of the quick bar adds / removes body.filters-open.
+       Above 640px nothing is hidden, whatever the class says. */
+    body:not(.filters-open) .my-filters,
+    body:not(.filters-open) .facets {
+        display: none;
+    }
+
+    .search {
+        padding: 0.6em 0.8em;
+        gap: 0.5em;
+        row-gap: 0.5em;
+    }
+
+    .logo {
+        height: 26px;
+    }
+
+    .qb-clear-text {
+        display: none;
+    }
+
+    .qb-btn {
+        padding: 0 8px;
+    }
+
+    .qb-count {
+        font-size: 12px;
+    }
+
+    .qb-size input[type="range"] {
+        width: 70px;
     }
 }

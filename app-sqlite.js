@@ -334,6 +334,8 @@ function setupFilters() {
   setupPreviousPlayersFilter();
   setupNumPlaysFilter();
   setupClearAllButton();
+  setupFilterTools();   // update 6: Clear link + search box inside the dropdowns
+  setupQuickBar();      // update 6: the slim sticky bar
 }
 
 function setupCategoriesFilter() {
@@ -1690,6 +1692,7 @@ function updateStats() {
     statsText += ` of ${totalAllGames.toLocaleString()}`;
   }
   statsContainer.textContent = `${statsText} games`;
+  refreshInterface();   // update 6: dropdown tools and quick bar follow every new result
 }
 
 function createPaginationButton(page, text, isCurrent = false) {
@@ -1931,11 +1934,311 @@ function closeAllDetails() {
   });
 }
 
+// =====================================================================
+// Interface polish (update 6): presentation and interaction only.
+// Nothing in here changes a filter, a count, the URL, sorting or paging.
+// The small "pure" helpers (no DOM) are kept apart so they can be tested alone.
+// =====================================================================
+
+// ---------- dropdowns stay open ----------
+
+// Which of the open <details> must close for a click on "target".
+// A filter dropdown that contains the click stays open (so the user can pick
+// several options); everything else closes, as before. The summary of an open
+// dropdown closes it by its own handler (createRefinementFilter).
+function detailsToClose(openList, target) {
+  return Array.from(openList).filter(el => {
+    const isFilter = !!(el.classList && el.classList.contains('filter-dropdown'));
+    return !(isFilter && el.contains(target));
+  });
+}
+
 function closeAll(event) {
-  closeAllDetails();
+  detailsToClose(document.querySelectorAll("details[open]"), event.target)
+    .forEach(function (elem) {
+      elem.removeAttribute("open");
+    });
 }
 
 document.addEventListener("click", closeAll);
+
+// What Escape does: 'none' (no dropdown open), 'clear-search' (text in the
+// search box: clear it first) or 'close'
+function escapeAction(dropdownOpen, inSearchBox, searchText) {
+  if (!dropdownOpen) return 'none';
+  if (inSearchBox && String(searchText || '') !== '') return 'clear-search';
+  return 'close';
+}
+
+function onEscapeKey(event) {
+  if (event.key !== 'Escape') return;
+  const dropdown = document.querySelector('.filter-dropdown[open]');
+  const box = dropdown && dropdown.querySelector('.filter-search');
+  const inBox = !!box && event.target === box;
+  const action = escapeAction(!!dropdown, inBox, box ? box.value : '');
+  if (action === 'clear-search') {
+    event.preventDefault();   // the browser would clear a search box by itself too
+    box.value = '';
+    const entry = filterToolsList.find(e => e.dropdown === dropdown);
+    if (entry) applyFilterSearch(entry);
+  } else if (action === 'close') {
+    dropdown.removeAttribute('open');
+    const summary = dropdown.querySelector('summary');
+    if (summary) summary.focus();
+  }
+}
+
+document.addEventListener("keydown", onEscapeKey);
+
+// ---------- Clear link and search box inside the dropdowns ----------
+
+// Long flat lists that get a search box (an explicit list, not "any long list")
+const SEARCHABLE_FACETS = ['facet-categories', 'facet-mechanics'];
+
+const filterToolsList = [];   // { dropdown, tools, clear, input, none, rows, searchable }
+
+// True when any state of a list of states (0 = Off) is on
+function anyStateActive(states) {
+  return Array.from(states).some(state => (Number(state) || 0) !== 0);
+}
+
+// Case-insensitive substring match; empty / spaces-only query matches everything
+function matchesFilterSearch(label, query) {
+  const q = String(query == null ? '' : query).trim().toLowerCase();
+  if (q === '') return true;
+  return String(label == null ? '' : label).toLowerCase().includes(q);
+}
+
+// Shows / hides the rows by the text in the box. It never touches a selection.
+// The hiding class has display:none !important because updateCountsInDOM
+// writes an inline display itself.
+function applyFilterSearch(entry) {
+  if (!entry.input) return;
+  const query = entry.input.value;
+  let shown = 0;
+  entry.rows.forEach(r => {
+    const ok = matchesFilterSearch(r.text, query);
+    r.row.classList.toggle('filter-item-nomatch', !ok);
+    if (ok && r.row.style.display !== 'none') shown++;   // rows with count 0 are already hidden
+  });
+  entry.none.hidden = !(String(query).trim() !== '' && shown === 0);
+}
+
+function setupFilterTools() {
+  // only the 4-state dropdowns: the radio ones (min age, number of plays) get no tools
+  triFilterList().forEach(f => {
+    const dropdown = document.getElementById(f.facet);
+    if (!dropdown || dropdown.tagName !== 'DETAILS') return;
+    const content = dropdown.querySelector('.filter-dropdown-content');
+    if (!content || filterToolsList.some(e => e.dropdown === dropdown)) return;
+
+    const searchable = SEARCHABLE_FACETS.includes(f.facet);
+    const tools = document.createElement('div');
+    tools.className = 'filter-tools';
+    tools.hidden = true;
+
+    let input = null;
+    if (searchable) {
+      const title = (dropdown.querySelector('.filter-title') || {}).textContent || '';
+      input = document.createElement('input');
+      input.type = 'search';
+      input.className = 'filter-search';
+      input.placeholder = 'Search...';
+      input.setAttribute('autocomplete', 'off');
+      input.setAttribute('aria-label', `Search ${title}`);
+      tools.appendChild(input);
+    }
+
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'filter-clear-link';
+    clear.textContent = 'Clear';
+    clear.hidden = true;
+    tools.appendChild(clear);
+
+    const none = document.createElement('div');
+    none.className = 'filter-nomatch';
+    none.textContent = 'No matches';
+    none.hidden = true;
+
+    content.prepend(none);
+    content.prepend(tools);
+
+    const rows = searchable
+      ? Array.from(content.querySelectorAll('label.filter-item')).map(row => ({
+          row,
+          text: (row.querySelector('.filter-label') || row).textContent
+        }))
+      : [];
+    const entry = { dropdown, tools, clear, input, none, rows, searchable };
+    filterToolsList.push(entry);
+
+    clear.addEventListener('click', () => {
+      dropdown.querySelectorAll('input[data-state]').forEach(i => setTriState(i, 0));
+      onFilterChange();   // also refreshes the Status main rows; the dropdown stays open
+      if (document.activeElement === clear) {   // the link hides itself: keep the focus
+        const summary = dropdown.querySelector('summary');
+        if (summary) summary.focus();
+      }
+    });
+
+    if (input) {
+      input.addEventListener('input', () => applyFilterSearch(entry));
+      dropdown.addEventListener('toggle', () => {
+        if (!dropdown.open && input.value !== '') {   // the text is cleared when the dropdown closes
+          input.value = '';
+          applyFilterSearch(entry);
+        }
+      });
+    }
+  });
+}
+
+function refreshFilterTools() {
+  filterToolsList.forEach(entry => {
+    const states = Array.from(entry.dropdown.querySelectorAll('input[data-state]')).map(i => i.dataset.state);
+    const active = anyStateActive(states);
+    entry.clear.hidden = !active;
+    entry.tools.hidden = !(entry.searchable || active);
+    if (entry.input && entry.input.value !== '') applyFilterSearch(entry);   // counts may have changed
+  });
+}
+
+// ---------- the quick bar ----------
+
+// Number of selected values (OR + AND + Exclude) over all 4-state filters.
+// The people strip is not a filter and is not in "tri".
+function triSelectionCount(tri) {
+  let total = 0;
+  Object.values(tri || {}).forEach(sel => {
+    if (!sel) return;
+    ['or', 'and', 'not'].forEach(k => { total += (sel[k] || []).length; });
+  });
+  return total;
+}
+
+// What the Filters button does: on a phone it folds / unfolds the filter panel
+// (and scrolls up when it opens); elsewhere the filters are always visible,
+// so it only scrolls up.
+function quickFiltersAction(isPhone, panelOpen) {
+  if (!isPhone) return { open: panelOpen, scroll: true };
+  return { open: !panelOpen, scroll: !panelOpen };
+}
+
+function isPhoneLayout() {
+  try { return window.matchMedia('(max-width: 640px)').matches; } catch (e) { return false; }
+}
+
+function scrollPageToTop() {
+  try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+}
+
+function onQuickFiltersClick() {
+  const action = quickFiltersAction(isPhoneLayout(), document.body.classList.contains('filters-open'));
+  document.body.classList.toggle('filters-open', action.open);
+  if (action.scroll) scrollPageToTop();
+  refreshQuickBar();
+}
+
+function setupQuickBar() {
+  const filtersBtn = document.getElementById('quick-filters');
+  const clearBtn = document.getElementById('quick-clear');
+  if (filtersBtn) filtersBtn.addEventListener('click', onQuickFiltersClick);
+  if (clearBtn) clearBtn.addEventListener('click', () => clearAllFilters());   // same as "Clear filters"; people stay
+}
+
+function refreshQuickBar() {
+  const bar = document.getElementById('quick-bar');
+  if (!bar) return;
+  const count = triSelectionCount(getTriFromUI());
+
+  const badge = document.getElementById('quick-badge');
+  if (badge) {
+    badge.textContent = String(count);
+    badge.hidden = count === 0;
+  }
+  const clearBtn = document.getElementById('quick-clear');
+  if (clearBtn) clearBtn.hidden = count === 0;
+
+  const filtersBtn = document.getElementById('quick-filters');
+  if (filtersBtn) {
+    filtersBtn.setAttribute('aria-label', count ? `Filters, ${count} active` : 'Filters');
+    if (isPhoneLayout()) {
+      filtersBtn.setAttribute('aria-expanded', String(document.body.classList.contains('filters-open')));
+    } else {
+      filtersBtn.removeAttribute('aria-expanded');
+    }
+  }
+
+  // the active people as tiny colored dots (names only through textContent / setAttribute)
+  const dots = document.getElementById('quick-dots');
+  if (dots) {
+    dots.textContent = '';
+    activePeople.forEach(key => {
+      const person = personByKey(key);
+      if (!person) return;
+      const dot = document.createElement('span');
+      dot.className = 'qb-dot';
+      dot.style.background = person.color;
+      dot.setAttribute('title', person.name);
+      dots.appendChild(dot);
+    });
+  }
+
+  const games = document.getElementById('quick-count');
+  if (games) games.textContent = `${filteredGames.length.toLocaleString()} games`;
+}
+
+// One call from updateStats. A problem in one part never stops the other.
+function refreshInterface() {
+  try { refreshFilterTools(); } catch (e) { console.warn('Filter tools:', e); }
+  try { refreshQuickBar(); } catch (e) { console.warn('Quick bar:', e); }
+}
+
+// ---------- card size slider ----------
+
+const CARD_SIZE = { min: 80, max: 300, step: 10, def: 150, smallBelow: 110, key: 'meplay_card_size' };
+
+// Any value (number, text, null, rubbish) -> a size in the range; broken = default
+function clampCardSize(value) {
+  let n = NaN;
+  if (typeof value === 'number') n = value;
+  else if (typeof value === 'string' && value.trim() !== '') n = Number(value);
+  if (!Number.isFinite(n)) return CARD_SIZE.def;
+  n = Math.round(n / CARD_SIZE.step) * CARD_SIZE.step;
+  return Math.min(CARD_SIZE.max, Math.max(CARD_SIZE.min, n));
+}
+
+function readCardSize() {
+  try { return clampCardSize(localStorage.getItem(CARD_SIZE.key)); } catch (e) { return CARD_SIZE.def; }
+}
+
+function writeCardSize(size) {
+  try { localStorage.setItem(CARD_SIZE.key, String(size)); } catch (e) { /* blocked storage: the slider still works */ }
+}
+
+// The grid reads --card-min; small tiles get a class so the overlay can shrink
+function applyCardSize(size) {
+  document.documentElement.style.setProperty('--card-min', `${size}px`);
+  const hits = document.getElementById('hits');
+  if (hits) hits.classList.toggle('cards-small', size < CARD_SIZE.smallBelow);
+}
+
+function setupCardSize() {
+  const size = readCardSize();
+  applyCardSize(size);   // before the first render
+  const slider = document.getElementById('card-size');
+  if (!slider) return;
+  slider.min = String(CARD_SIZE.min);
+  slider.max = String(CARD_SIZE.max);
+  slider.step = String(CARD_SIZE.step);
+  slider.value = String(size);
+  slider.addEventListener('input', () => {   // live while dragging
+    const next = clampCardSize(slider.value);
+    applyCardSize(next);
+    writeCardSize(next);
+  });
+}
 
 function init(settings) {
   console.log('Initializing GameCache SQLite app...');
@@ -1945,6 +2248,8 @@ function init(settings) {
   }
   initializeDatabase(settings);
 }
+
+try { setupCardSize(); } catch (e) { console.warn('Card size:', e); }
 
 loadINI('./config.ini', function (settings) {
   console.log('Settings loaded:', settings);
